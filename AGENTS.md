@@ -45,3 +45,8 @@ Common findings:
   handler.
 - Component defined inside a component: move it to module level.
 - File over 600 lines: move a component, hook or helper into its own file.
+
+## TV player architecture
+- Keep TV interface modules in `src/components/tv`, client orchestration in `src/hooks/use-tv.ts`, and browser-safe contracts in `src/lib/tv.ts` to separate playback, presentation, and API validation.
+- Import hls.js dynamically inside the video effect because playback is browser-only.
+- Use direct browser REST requests to the configurable external API; localStorage stores preferences as explicitly required, with no app-owned account or database.

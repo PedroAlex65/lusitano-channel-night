@@ -1,0 +1,4 @@
+import { Search, Settings2, Menu, Radio } from 'lucide-react';
+export function Header({ query, onQuery, onSettings, onMenu }: { query: string; onQuery: (value: string) => void; onSettings: () => void; onMenu: () => void }) {
+  return <header className="header"><div className="header-title"><button className="mobile-menu icon-button" aria-label="Abrir categorias" onClick={onMenu}><Menu size={23}/></button><Radio size={19} className="text-primary"/><span>TV ao vivo</span></div><div className="header-actions"><div className="search-box"><Search size={18}/><input aria-label="Buscar canais" placeholder="Buscar canais..." value={query} onChange={event => onQuery(event.target.value)}/><kbd>/</kbd></div><button className="settings-button" aria-label="Abrir configurações" onClick={onSettings}><Settings2 size={18}/></button></div></header>;
+}

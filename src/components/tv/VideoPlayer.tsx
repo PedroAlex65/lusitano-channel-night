@@ -9,8 +9,9 @@ import {
   LoaderCircle,
   Radio,
   ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
-import { API_BASE_URL, type Channel, type StreamType } from '@/lib/tv';
+import { API_BASE_URL, getSignalStatus, type SignalStatus, type Channel, type StreamType } from '@/lib/tv';
 import poster from '@/assets/nature-player.asset.json';
 
 function getBaseApiUrl(apiUrl?: string): string {
@@ -35,19 +36,20 @@ function resolveStreamType(channel: Channel): StreamType {
 }
 
 function resolveStreamSource(
-  channel: Channel,
+  channelId: string,
+  channelStreamUrl: string,
   effectiveType: StreamType,
   apiUrl?: string,
   isFallback = false,
   attempt = 0
 ): string {
   if (effectiveType === 'MP4' || effectiveType === 'HLS_DIRECT') {
-    return channel.streamUrl;
+    return channelStreamUrl;
   }
 
   const base = getBaseApiUrl(apiUrl);
-  const encodedId = encodeURIComponent(channel.id);
-  if (!base) return channel.streamUrl;
+  const encodedId = encodeURIComponent(channelId);
+  if (!base) return channelStreamUrl;
 
   const query = isFallback
     ? `?fallback=true${attempt ? `&t=${attempt}` : ''}`
@@ -60,11 +62,15 @@ export function VideoPlayer({
   demo,
   apiUrl,
   onNext,
+  onPrevious,
+  onStatus,
 }: {
   channel: Channel;
   demo: boolean;
   apiUrl?: string;
   onNext: () => void;
+  onPrevious: () => void;
+  onStatus: (id: string, status: SignalStatus) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -76,6 +82,13 @@ export function VideoPlayer({
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [useFallback, setUseFallback] = useState(false);
+  const [playable, setPlayable] = useState(false);
+  const [playbackChannelId, setPlaybackChannelId] = useState(channel.id);
+
+  useEffect(() => {
+    if (playbackChannelId !== channel.id) return;
+    onStatus(channel.id, getSignalStatus(demo, error, loading, playable));
+  }, [channel.id, playbackChannelId, demo, error, loading, playable, onStatus]);
 
   const baseStreamType = resolveStreamType(channel);
   const effectiveStreamType: StreamType = useFallback ? 'FFMPEG_HLS' : baseStreamType;
@@ -124,6 +137,8 @@ export function VideoPlayer({
 
     hlsActiveRef.current = false;
     setError(false);
+    setPlayable(false);
+    setPlaybackChannelId(channel.id);
     setPlaying(false);
     setLoading(!demo);
 
@@ -133,10 +148,18 @@ export function VideoPlayer({
       video.load();
     };
 
+    const connectionTimeout = demo ? null : window.setTimeout(() => {
+      if (disposed || video.readyState >= 3) return;
+      setError(true);
+      setLoading(false);
+      hlsInstance?.stopLoad();
+    }, 25000);
+
     const cleanup = () => {
       disposed = true;
       hlsActiveRef.current = false;
       clearRetryTimer();
+      if (connectionTimeout !== null) window.clearTimeout(connectionTimeout);
       if (hlsInstance) {
         try {
           hlsInstance.stopLoad();
@@ -153,7 +176,8 @@ export function VideoPlayer({
     if (demo) return cleanup;
 
     const streamUrl = resolveStreamSource(
-      channel,
+      channel.id,
+      channel.streamUrl,
       effectiveStreamType,
       apiUrl,
       useFallback,
@@ -220,7 +244,6 @@ export function VideoPlayer({
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (disposed) return;
           networkRetries = 0;
-          setLoading(false);
           video.play().catch(() => setPlaying(false));
         });
 
@@ -339,8 +362,8 @@ export function VideoPlayer({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onWaiting={() => setLoading(true)}
-        onPlaying={() => setLoading(false)}
-        onCanPlay={() => setLoading(false)}
+        onPlaying={() => { setLoading(false); setPlayable(true); setError(false); }}
+        onCanPlay={() => { setLoading(false); setPlayable(true); }}
         onError={() => {
           if (demo || hlsActiveRef.current) return;
           if (effectiveStreamType === 'MP4') {
@@ -360,7 +383,7 @@ export function VideoPlayer({
       <div className="video-top">
         <span className="live-badge">
           <i />
-          {demo ? 'DEMONSTRAÇÃO' : 'AO VIVO'}
+          {demo ? 'DEMONSTRAÇÃO' : error ? 'OFFLINE' : loading || !playable ? 'CONECTANDO...' : 'AO VIVO'}
         </span>
         <span className="quality-badge">{badgeLabel}</span>
       </div>
@@ -382,7 +405,7 @@ export function VideoPlayer({
       {loading && !error && (
         <div className="player-state">
           <LoaderCircle className="animate-spin" size={32} />
-          <span>Carregando transmissão...</span>
+          <span>Testando sinal / Conectando...</span>
         </div>
       )}
       {error && (
@@ -438,9 +461,11 @@ export function VideoPlayer({
           />
           <span className="control-live">
             <i />
-            {demo ? 'PRÉVIA' : 'AO VIVO'}
+            {demo ? 'PRÉVIA' : error ? 'OFFLINE' : loading || !playable ? 'CONECTANDO' : 'AO VIVO'}
           </span>
           <div className="controls-spacer" />
+          <button className="icon-button" aria-label="Recarregar stream" onClick={() => { setUseFallback(false); setAttempt(value => value + 1); }}><RotateCcw size={18} /></button>
+          <button className="icon-button" aria-label="Canal anterior" onClick={onPrevious}><ChevronLeft size={22} /></button>
           <button className="next-channel icon-button" aria-label="Próximo canal" onClick={onNext}>
             <ChevronRight size={22} />
           </button>

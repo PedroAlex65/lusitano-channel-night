@@ -1,26 +1,24 @@
 import { useChannels } from '@/hooks/useChannels';
 import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Star,
   ChevronRight,
-  LayoutGrid,
   Radio,
   Info,
   RefreshCw,
-  Search,
   ArrowRight,
   Keyboard,
 } from 'lucide-react';
 import { Sidebar } from '@/components/tv/Sidebar';
 import { Header } from '@/components/tv/Header';
 import { VideoPlayer } from '@/components/tv/VideoPlayer';
-import { ChannelGrid, ChannelLogo } from '@/components/tv/ChannelCard';
+import { ChannelLogo } from '@/components/tv/ChannelCard';
+import { ChannelGuide } from '@/components/tv/ChannelGuide';
 import { Settings, Shortcuts } from '@/components/tv/Settings';
 import { useTV } from '@/hooks/use-tv';
-import { filterChannels, nextChannel, type Channel as TvChannel } from '@/lib/tv';
+import { filterChannels, groupChannels, nextChannel, SIGNAL_LABELS, type SignalStatus, type Channel as TvChannel } from '@/lib/tv';
 
-const PAGE_SIZE = 60;
 
 export const Route = createFileRoute('/')({
   validateSearch: (search: Record<string, unknown>): { q?: string; category?: string } => ({
@@ -62,10 +60,6 @@ const baseApiUrl = (tv.apiUrl || 'http://localhost:8080')
   .replace(/\/+$/, '')
   .replace(/\/api$/i, '');
   
-const toProxyStreamUrl = (id: string | number) =>
-  `${baseApiUrl}/api/channels/${id}/stream`;
-
-
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
 
@@ -75,30 +69,13 @@ const toProxyStreamUrl = (id: string | number) =>
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [signals, setSignals] = useState<Record<string, SignalStatus>>({});
+  const onSignal = useCallback((id: string, status: SignalStatus) => { setSignals(previous => previous[id] === status ? previous : { ...previous, [id]: status }); }, []);
   const [apiCurrentId, setApiCurrentId] = useState<string | null>(null);
 
   const hasApiChannels = api.channels.length > 0;
 
   
-
-  useEffect(() => {
-    api.setSearch(query);
-  }, [query, api.setSearch]);
-
-  useEffect(() => {
-    if (category === 'Favoritos') {
-      api.setOnlyFavorites(true);
-      api.setSelectedCategory('ALL');
-    } else {
-      api.setOnlyFavorites(false);
-      api.setSelectedCategory(category === 'Todos' ? 'ALL' : category);
-    }
-  }, [category, api.setOnlyFavorites, api.setSelectedCategory]);
-
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [category, query, hasApiChannels]);
 
   const apiChannelsAsTv = useMemo<TvChannel[]>(
     () =>
@@ -112,19 +89,6 @@ const toProxyStreamUrl = (id: string | number) =>
     [api.channels, baseApiUrl],
   );
 
-const apiFilteredAsTv = useMemo<TvChannel[]>(
-    () =>
-      api.filteredChannels.map((ch) => ({
-        id: String(ch.id),
-        name: ch.name,
-        category: ch.category,
-        logo: ch.logo ?? '',
-        streamUrl: `${baseApiUrl}/api/channels/${ch.id}/stream`,
-      })),
-    [api.filteredChannels, baseApiUrl],
-  );
-
-
   const apiFavorites = useMemo(
     () => api.channels.filter((ch) => ch.favorite).map((ch) => String(ch.id)),
     [api.channels],
@@ -132,28 +96,22 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
 
   const sourceChannels = hasApiChannels ? apiChannelsAsTv : tv.channels;
   const sourceFavorites = hasApiChannels ? apiFavorites : tv.favorites;
-  const filteredList = hasApiChannels
-    ? apiFilteredAsTv
-    : filterChannels(tv.channels, category, query, tv.favorites);
-  const visible = filteredList.slice(0, visibleCount);
+  const orderedChannels = groupChannels(sourceChannels).flatMap(group => group.channels);
+  const filteredList = filterChannels(orderedChannels, category, query, sourceFavorites);
 
-  const currentChannel = useMemo(() => {
-    if (!hasApiChannels) return tv.current;
-    return (
-      apiChannelsAsTv.find((ch) => ch.id === apiCurrentId) ??
-      filteredList[0] ??
-      apiChannelsAsTv[0] ??
-      tv.current
-    );
-  }, [hasApiChannels, tv.current, apiChannelsAsTv, apiCurrentId, filteredList]);
+  const currentChannel = (hasApiChannels ? apiChannelsAsTv.find(ch => ch.id === apiCurrentId) ?? apiChannelsAsTv[0] : undefined) ?? tv.current;
+  const selectTV = tv.select;
+  const demoTV = tv.demo;
 
-  const selectChannel = (channel: TvChannel) => {
+  const selectChannel = useCallback((channel: TvChannel) => {
+    if (channel.id === currentChannel.id) return;
+    if (hasApiChannels || !demoTV) onSignal(channel.id, 'loading');
     if (hasApiChannels) {
       setApiCurrentId(channel.id);
     } else {
-      tv.select(channel);
+      selectTV(channel);
     }
-  };
+  }, [currentChannel.id, hasApiChannels, selectTV, demoTV, onSignal]);
 
   const toggleFavorite = (id: string) => {
     if (hasApiChannels) {
@@ -163,11 +121,11 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
     }
   };
 
-  const change = (direction: number) => {
+  const change = useCallback((direction: number) => {
     const pool = filteredList.length > 0 ? filteredList : sourceChannels;
     const next = nextChannel(pool, currentChannel.id, direction);
     if (next) selectChannel(next);
-  };
+  }, [filteredList, sourceChannels, currentChannel.id, selectChannel]);
 
   const setCategory = (value: string) => {
     void navigate({
@@ -246,37 +204,13 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
         demo={isDemoMode}
       />
       <div className="main-shell">
-        <Header
-          query={query}
-          onQuery={(value) => {
-            void navigate({
-              to: '/',
-              search: (previous) => ({
-                ...(previous.category ? { category: previous.category } : {}),
-                ...(value ? { q: value } : {}),
-              }),
-              replace: true,
-            });
-          }}
-          onSettings={() => setSettings(true)}
-          onMenu={() => setMenu(true)}
-        />
-        <main>
-          <div className="page-intro">
-            <div>
-              <div className="eyebrow">SEU MOMENTO DE DESLIGAR DO RESTO</div>
-              <h1>O que vamos assistir hoje?</h1>
-              <p>Seus canais favoritos. Novas descobertas. Tudo aqui.</p>
-            </div>
-            <span className="available-badge">
-              <Radio size={14} />
-              {sourceChannels.length} canais disponíveis
-            </span>
-          </div>
-
+        <Header onSettings={() => setSettings(true)} onMenu={() => setMenu(true)} />
+        <main className="tv-workspace">
+          <div className="watch-column">
+          <div className="workspace-title"><div><div className="eyebrow">SUA TV, DO SEU JEITO</div><h1>Agora na sua tela</h1></div><span className="available-badge"><Radio size={14} />{sourceChannels.length} canais</span></div>
           {sourceChannels.length > 0 && (
             <>
-              <VideoPlayer channel={currentChannel} apiUrl={tv.apiUrl} demo={isDemoMode} onNext={() => change(1)} />
+              <VideoPlayer channel={currentChannel} apiUrl={tv.apiUrl} demo={isDemoMode} onNext={() => change(1)} onPrevious={() => change(-1)} onStatus={onSignal} />
               <section className="now-playing" aria-label="Canal atual">
                 <div className="current-channel">
                   <ChannelLogo key={currentChannel.id} channel={currentChannel} small />
@@ -285,6 +219,7 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
                       {currentChannel.name}
                       <span className="category-tag">{currentChannel.category}</span>
                     </h2>
+                    <span className={`current-signal ${signals[currentChannel.id] ?? 'idle'}`}>{isDemoMode ? 'Prévia ilustrativa' : SIGNAL_LABELS[signals[currentChannel.id] ?? 'loading']}</span>
                     <p>
                       {tv.epgLoading
                         ? 'Carregando programação...'
@@ -337,106 +272,6 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
             </>
           )}
 
-          <section className="channels-section" aria-label="Lista de canais">
-            <div className="section-heading">
-              <div>
-                <h2>
-                  {category === 'Todos' ? 'Explore os canais' : category}
-                  <span>{filteredList.length}</span>
-                </h2>
-                <p>
-                  {category === 'Favoritos'
-                    ? 'Os canais que têm um lugar especial aqui.'
-                    : 'Encontre sua próxima programação favorita.'}
-                </p>
-              </div>
-              <button className="grid-indicator" aria-label="Visualização em grade">
-                <LayoutGrid size={18} />
-              </button>
-            </div>
-            <div className="filter-tabs">
-              <button
-                className={category === 'Todos' ? 'selected' : ''}
-                onClick={() => setCategory('Todos')}
-              >
-                Todos os canais
-              </button>
-              <button
-                className={category === 'Favoritos' ? 'selected' : ''}
-                onClick={() => setCategory('Favoritos')}
-              >
-                <Star size={14} />
-                Favoritos
-              </button>
-              <div />
-              <span>
-                <i />
-                {api.loading || tv.loading
-                  ? 'Conectando à API...'
-                  : isDemoMode
-                    ? 'Canais de demonstração'
-                    : 'Atualizado'}
-              </span>
-            </div>
-
-            {api.error && (
-              <p role="alert" className="form-error">
-                {api.error}
-              </p>
-            )}
-
-            {visible.length ? (
-              <>
-                <ChannelGrid
-                  channels={visible}
-                  currentId={currentChannel.id}
-                  favorites={sourceFavorites}
-                  onSelect={selectChannel}
-                  onFavorite={toggleFavorite}
-                />
-                {visibleCount < filteredList.length && (
-                  <div className="mt-4 flex justify-center">
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                    >
-                      Carregar mais ({visible.length} / {filteredList.length})
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="empty-state">
-                <Search size={29} />
-                <h3>
-                  {sourceChannels.length === 0
-                    ? 'Nenhum canal disponível'
-                    : category === 'Favoritos' && !query
-                      ? 'Seus favoritos começam aqui'
-                      : 'Nenhum canal encontrado'}
-                </h3>
-                <p>
-                  {sourceChannels.length === 0
-                    ? 'Sua API retornou uma lista vazia.'
-                    : category === 'Favoritos' && !query
-                      ? 'Toque na estrela de um canal para encontrá-lo aqui.'
-                      : 'Experimente outro nome ou explore todas as categorias.'}
-                </p>
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    if (!sourceChannels.length) tv.retry();
-                    else void navigate({ to: '/', search: {}, replace: true });
-                  }}
-                >
-                  {sourceChannels.length === 0 ? 'Tentar novamente' : 'Explorar todos os canais'}
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-            )}
-          </section>
-
           {!tv.loading && isDemoMode && (
             <div className="demo-notice" role="status">
               <Info size={18} />
@@ -471,6 +306,8 @@ const apiFilteredAsTv = useMemo<TvChannel[]>(
               <kbd>→</kbd> para trocar de canal
             </button>
           </footer>
+          </div>
+          <ChannelGuide channels={sourceChannels} filtered={filteredList} favorites={sourceFavorites} currentId={currentChannel.id} category={category} query={query} signals={signals} demo={isDemoMode} loading={api.loading || tv.loading} error={api.error} onCategory={setCategory} onSelect={selectChannel} onFavorite={toggleFavorite} onQuery={value => { void navigate({ to: '/', search: previous => ({ ...(previous.category ? { category: previous.category } : {}), ...(value ? { q: value } : {}) }), replace: true }); }} />
         </main>
       </div>
 

@@ -11,7 +11,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { Channel } from '@/lib/tv';
+import { SIGNAL_LABELS, type Channel, type SignalStatus } from '@/lib/tv';
 
 const icons = [Leaf, Globe, Trophy, Clapperboard, Sparkles, Smile, Music2, Compass];
 const marks = ['nature', 'NEWS', 'arena', 'cine+', 'viva', 'kids', 'music', 'mundo'];
@@ -63,10 +63,12 @@ export function ChannelCard({
   favorite,
   onSelect,
   onFavorite,
+  status = 'idle',
 }: {
   channel: Channel;
   active: boolean;
   favorite: boolean;
+  status?: SignalStatus;
   onSelect: () => void;
   onFavorite: () => void;
 }) {
@@ -86,24 +88,10 @@ export function ChannelCard({
         className="channel-select"
         onClick={onSelect}
         aria-label={`Assistir ${channel.name}`}
+        aria-pressed={active}
       >
-        <ChannelLogo channel={channel} />
-        <strong>{channel.name}</strong>
-        <span>{channel.category}</span>
-        {active ? (
-          <div className="watching">
-            <span className="equalizer">
-              <i />
-              <i />
-              <i />
-            </span>{' '}
-            Assistindo agora
-          </div>
-        ) : (
-          <div className="channel-live">
-            <span /> AO VIVO
-          </div>
-        )}
+        <ChannelLogo channel={channel} small />
+        <div className="channel-copy"><strong>{channel.name}</strong><span>{channel.category}</span><div className={`channel-signal ${status}`}><i className={`signal-dot ${status}`} />{SIGNAL_LABELS[status]}{active && ' • Selecionado'}</div></div>
       </button>
     </article>
   );

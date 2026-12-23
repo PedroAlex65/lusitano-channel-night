@@ -35,7 +35,7 @@ export function parseChannels(value: unknown): Channel[] {
   return value.map((item: unknown) => {
     if (!item || typeof item !== 'object' || !('id' in item) || !('name' in item) || typeof item.name !== 'string' || !('category' in item) || typeof item.category !== 'string' || !('streamUrl' in item) || typeof item.streamUrl !== 'string') throw new Error('Canal inválido');
     const rawType = 'streamType' in item && typeof item.streamType === 'string' ? item.streamType : undefined;
-    const streamType = rawType && VALID_STREAM_TYPES.includes(rawType as StreamType) ? (rawType as StreamType) : undefined;
+    const streamType = VALID_STREAM_TYPES.find(type => type === rawType);
     return {
       id: String(item.id),
       name: item.name,
@@ -52,4 +52,33 @@ export function parsePrograms(value: unknown): Program[] {
 }
 export function mockPrograms(channel: Channel): Program[] {
   return [{ title: channel.id === '1' ? 'Planeta Terra: um novo olhar' : `Especial ${channel.name}`, start: '2026-12-20T13:00:00-03:00', end: '2026-12-20T14:00:00-03:00' }, { title: channel.id === '1' ? 'Os segredos do oceano' : `Descubra mais • ${channel.name}`, start: '2026-12-20T14:00:00-03:00', end: '2026-12-20T15:00:00-03:00' }];
+}
+
+export type SignalStatus = 'idle' | 'loading' | 'online' | 'offline';
+export const SIGNAL_LABELS: Record<SignalStatus, string> = {
+  idle: 'Não testado', loading: 'Conectando...', online: 'Sinal disponível', offline: 'Falha no sinal',
+};
+
+function channelBaseName(name: string) {
+  return normalize(name).replace(/\b(?:uhd|fhd|hd|sd|4k|1080p|720p|h[.\s-]?26[45]|hevc)\b/g, '').replace(/[()[\]|_-]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function groupChannels(channels: Channel[]) {
+  const groups = new Map<string, Channel[]>();
+  for (const channel of channels) {
+    const group = groups.get(channel.category) ?? [];
+    group.push(channel);
+    groups.set(channel.category, group);
+  }
+  return Array.from(groups, ([category, items]) => ({
+    category,
+    channels: items.toSorted((a, b) => channelBaseName(a.name).localeCompare(channelBaseName(b.name), 'pt-BR', { numeric: true }) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true })),
+  }));
+}
+
+export function getSignalStatus(demo: boolean, error: boolean, loading: boolean, playable: boolean): SignalStatus {
+  if (demo) return 'idle';
+  if (error) return 'offline';
+  if (loading || !playable) return 'loading';
+  return 'online';
 }

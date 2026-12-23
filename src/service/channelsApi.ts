@@ -15,14 +15,14 @@ export interface ApiErrorBody {
 }
 
 const API_BASE_URL =
-  (import.meta.env["VITE_API_URL"] as string | undefined)?.replace(/\/$/, "") ||
+  (import.meta.env["VITE_API_URL"])?.replace(/\/$/, "") ||
   "http://localhost:8080";
 
 
 async function parseError(res: Response): Promise<string> {
   try {
-    const data = (await res.json()) as Partial<ApiErrorBody>;
-    if (data.message) return data.message;
+    const data: unknown = await res.json();
+    if (data && typeof data === "object" && "message" in data && typeof data.message === "string") return data.message;
   } catch {
     // ignora corpo não-JSON
   }

@@ -94,7 +94,7 @@ export function useTV() {
       cancelled = true;
       controller.abort();
     };
-  }, [apiUrl, ready, reload]);
+  }, [baseUrl, ready, reload]);
 
   useEffect(() => {
     if (!ready || loading) return;
@@ -135,7 +135,7 @@ export function useTV() {
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [current, apiUrl, demo, ready, loading]);
+  }, [current, baseUrl, demo, ready, loading]);
 
   const select = (channel: Channel) => {
     setCurrent(channel);

@@ -58,7 +58,7 @@ export function useChannels() {
       const clean = normalizeCategoryLabel(ch.category) || ch.category;
       if (!map.has(clean)) map.set(clean, ch.category);
     }
-    return Array.from(map.keys()).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    return Array.from(map.keys());
   }, [channels]);
 
   const filteredChannels = useMemo(() => {
